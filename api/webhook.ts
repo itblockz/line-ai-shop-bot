@@ -13,7 +13,7 @@ async function answer(question: string): Promise<string> {
     const rows = await loadShopRows(process.env.SHEET_ID!);
     return await askGemini({
       apiKey: process.env.GEMINI_API_KEY!,
-      model: process.env.GEMINI_MODEL || "gemini-3.1-flash-lite",
+      model: process.env.GEMINI_MODEL || "gemini-3.5-flash-lite",
       systemPrompt: buildSystemPrompt(SHOP_NAME, rows),
       question,
       timeoutMs: 8000,
