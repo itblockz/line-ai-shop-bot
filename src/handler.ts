@@ -62,8 +62,19 @@ export async function handleWebhook(request: Request, env: Env): Promise<Respons
     const q = getQuestion(event);
     if (!q) continue;
     try {
+      // แสดง "..." ให้ลูกค้ารู้ว่าบอทกำลังพิมพ์ ทำไปพร้อมกับถาม AI ไม่ต้องรอกัน
+      // จะหายไปเองเมื่อเราตอบ หรือครบ 20 วิ (ต้องเป็นเลขคูณ 5 ระหว่าง 5-60)
+      // ถ้าสั่งไม่สำเร็จก็ไม่เป็นไร บอทยังตอบได้ตามปกติ
+      const loading = q.userId
+        ? client
+            .showLoadingAnimation({ chatId: q.userId, loadingSeconds: 20 })
+            .catch((err) => console.warn("แสดง ... ไม่สำเร็จ", err))
+        : Promise.resolve();
+
       // 4) ถาม AI แล้วส่งคำตอบกลับไปทาง LINE พร้อม replyToken
-      await client.replyMessage(textReply(q.replyToken, await answer(q.text, env)));
+      const text = await answer(q.text, env);
+      await loading;
+      await client.replyMessage(textReply(q.replyToken, text));
     } catch (err) {
       // ตอบพลาด 1 ข้อความ ไม่ควรทำให้ event อื่นพังไปด้วย
       console.error("ส่งข้อความตอบกลับไม่สำเร็จ", err);

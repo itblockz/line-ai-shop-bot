@@ -16,11 +16,15 @@ export function isFromLine(rawBody: string, signature: string | null, channelSec
  * ดึงคำถามที่ต้องตอบออกมาจาก event
  * คืนค่า null ถ้าไม่ต้องตอบ เช่น ลูกค้าส่งสติกเกอร์ หรือกดเพิ่มเพื่อน
  */
-export function getQuestion(event: webhook.Event): { replyToken: string; text: string } | null {
+export function getQuestion(
+  event: webhook.Event,
+): { replyToken: string; text: string; userId?: string } | null {
   if (event.type !== "message" || event.message.type !== "text") return null;
   // replyToken ใช้ได้ครั้งเดียว และหมดอายุเร็ว ต้องตอบทันที
   if (!event.replyToken) return null;
-  return { replyToken: event.replyToken, text: event.message.text };
+  // userId มีเฉพาะแชทตัวต่อตัว (ใช้แสดง "..." ระหว่างรอ ซึ่ง LINE ไม่รองรับในแชทกลุ่ม)
+  const userId = event.source?.type === "user" ? event.source.userId : undefined;
+  return { replyToken: event.replyToken, text: event.message.text, userId };
 }
 
 /** ห่อข้อความเป็นรูปแบบที่ LINE API ต้องการ */
