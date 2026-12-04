@@ -1,6 +1,6 @@
 # LINE AI Shop Bot
 
-บอทตอบลูกค้าร้านค้าบน LINE ตลอด 24 ชม. จากข้อมูลใน Google Sheets (เดโม: Bean There Café)
+บอทตอบลูกค้าร้านค้าบน LINE ตลอด 24 ชม. จากข้อมูลใน Google Sheets (เดโม: ItBlockz Café Demo)
 
 ## ความคืบหน้า
 - [x] ขั้น 1: รับข้อความจาก LINE (webhook) และตอบกลับ (echo)
