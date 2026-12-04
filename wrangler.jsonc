@@ -1,13 +1,14 @@
-// ตั้งค่าสำหรับ deploy ขึ้น Cloudflare Workers
-// คีย์ลับ (LINE_CHANNEL_SECRET ฯลฯ) ไม่ใส่ที่นี่ ให้ตั้งเป็น Secret ใน Cloudflare dashboard
+// Cloudflare Workers configuration.
+// Secrets (LINE_CHANNEL_SECRET, LINE_CHANNEL_ACCESS_TOKEN, GEMINI_API_KEY) are not stored here;
+// set them as Secrets in the Cloudflare dashboard.
 {
   "name": "line-ai-shop-bot",
   "main": "src/worker.ts",
   "compatibility_date": "2026-11-01",
-  // ให้ใช้ node:crypto ได้ (LINE SDK ใช้ตรวจ signature)
+  // Enables node:crypto, which the LINE SDK uses to verify signatures.
   "compatibility_flags": ["nodejs_compat"],
   "observability": { "enabled": true },
-  // ค่าที่ไม่ใช่ความลับ ลูกค้าแต่ละร้านแก้ตรงนี้หรือใน dashboard
+  // Non-secret settings; change these per shop.
   "vars": {
     "SHOP_NAME": "ItBlockz Café Demo",
     "SHEET_ID": "19wJcexK4uqYqIBzs6PUk4nrlvxA_SnUqXleepQJs9y8"

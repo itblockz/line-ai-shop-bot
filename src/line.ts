@@ -1,11 +1,11 @@
-// ตรรกะฝั่ง LINE แยกออกจาก api/webhook.ts เพื่อให้เขียนเทสต์ได้ง่าย
+// LINE-specific helpers, kept as pure functions so they are easy to test.
 import { validateSignature, type webhook, type messagingApi } from "@line/bot-sdk";
 
 /**
- * เช็กว่า request มาจาก LINE จริง
- * LINE เอา body ทั้งก้อนไปเข้ารหัส HMAC-SHA256 ด้วย Channel secret แล้วส่งผลมาใน header
- * "x-line-signature" เราคำนวณซ้ำฝั่งเรา ถ้าตรงกันแปลว่าไม่มีใครปลอมหรือแก้ข้อความระหว่างทาง
- * สำคัญ: ต้องใช้ body แบบ "ข้อความดิบ" ก่อนแปลงเป็น JSON ไม่งั้นตัวอักษรเพี้ยนนิดเดียวก็ไม่ตรง
+ * Checks that a request really comes from LINE.
+ * LINE signs the raw request body with HMAC-SHA256 using the channel secret and sends the
+ * result in the "x-line-signature" header. We compute it again and compare.
+ * The raw body must be used: re-serialized JSON can differ by a single byte and fail the check.
  */
 export function isFromLine(rawBody: string, signature: string | null, channelSecret: string): boolean {
   if (!signature) return false;
@@ -13,22 +13,23 @@ export function isFromLine(rawBody: string, signature: string | null, channelSec
 }
 
 /**
- * ดึงคำถามที่ต้องตอบออกมาจาก event
- * คืนค่า null ถ้าไม่ต้องตอบ เช่น ลูกค้าส่งสติกเกอร์ หรือกดเพิ่มเพื่อน
+ * Extracts the question to answer from a webhook event.
+ * Returns null for events the bot ignores, such as stickers or follow events.
  */
 export function getQuestion(
   event: webhook.Event,
 ): { replyToken: string; text: string; userId?: string } | null {
   if (event.type !== "message" || event.message.type !== "text") return null;
-  // replyToken ใช้ได้ครั้งเดียว และหมดอายุเร็ว ต้องตอบทันที
+  // A reply token can be used once and expires quickly.
   if (!event.replyToken) return null;
-  // userId มีเฉพาะแชทตัวต่อตัว (ใช้แสดง "..." ระหว่างรอ ซึ่ง LINE ไม่รองรับในแชทกลุ่ม)
+  // Only one-to-one chats get a userId for the typing indicator;
+  // LINE does not support the indicator in group chats.
   const userId = event.source?.type === "user" ? event.source.userId : undefined;
   return { replyToken: event.replyToken, text: event.message.text, userId };
 }
 
-/** ห่อข้อความเป็นรูปแบบที่ LINE API ต้องการ */
+/** Wraps text in the shape the LINE reply API expects. */
 export function textReply(replyToken: string, text: string): messagingApi.ReplyMessageRequest {
-  // LINE รับข้อความได้ไม่เกิน 5000 ตัวอักษร
+  // LINE text messages are limited to 5,000 characters.
   return { replyToken, messages: [{ type: "text", text: text.slice(0, 5000) }] };
 }

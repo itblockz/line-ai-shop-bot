@@ -1,43 +1,35 @@
 # LINE AI Shop Bot
 
-บอทตอบลูกค้าร้านค้าบน LINE ตลอด 24 ชม. จากข้อมูลใน Google Sheets (เดโม: ItBlockz Café Demo)
+บอท AI ตอบแชทลูกค้าของร้านบน LINE ตลอด 24 ชม. โดยตอบจากข้อมูลของร้านใน Google Sheets เท่านั้น เจ้าของร้านแก้ข้อมูลในชีตเองได้ บอทจะใช้ข้อมูลใหม่ภายใน 1 นาที ไม่ต้องแก้โค้ด และไม่มีค่าเซิร์ฟเวอร์รายเดือน
 
-[English](README.md) · [คลิปเดโม](docs/demo.mp4)
+[English](README.md)
 
-## ความคืบหน้า
-- [x] ขั้น 1: รับข้อความจาก LINE (webhook) และตอบกลับ (echo)
-- [x] ขั้น 2: deploy (Vercel แล้วย้ายไป Cloudflare Workers)
-- [x] ขั้น 3: ตอบจากข้อมูลร้านด้วย LLM (Gemini)
-- [ ] ขั้น 4: ส่งต่อให้แอดมิน
-- [x] ขั้น 5: ทำพอร์ต (Rich Menu, คลิปเดโม)
-- [ ] ขั้น 6: Production checklist
+<p align="center">
+  <img src="docs/demo.gif" alt="เดโม: ลูกค้ากดเมนู ถามราคา เจ้าของร้านแก้ชีต แล้วบอทตอบราคาใหม่" width="300">
+  <br>
+  <a href="docs/demo.mp4">ดูคลิปเดโมเต็ม (50 วินาที)</a>
+</p>
 
-## Stack
-TypeScript · @line/bot-sdk · Gemini API · Google Sheets · Vercel หรือ Cloudflare Workers · Vitest
+ร้านเดโม: **ItBlockz Café Demo** (ร้านสมมติ)
 
-## โครงสร้าง
-```
-src/handler.ts   หัวใจของบอท ใช้ร่วมกันทุกโฮสต์
-api/webhook.ts   ทางเข้าบน Vercel (POST /api/webhook)
-src/worker.ts    ทางเข้าบน Cloudflare Workers (POST /api/webhook)
-src/line.ts      ตรวจ signature, ดึงคำถาม, ห่อคำตอบ
-src/sheet.ts     อ่านข้อมูลร้านจาก Google Sheets
-src/prompt.ts    ประกอบคำสั่งให้ AI
-src/gemini.ts    เรียก Gemini API
-src/retry.ts     ลองใหม่อัตโนมัติเมื่อพังชั่วคราว
-test/            unit test
-```
+## ความสามารถ
 
-## รันบนเครื่อง
-```bash
-npm install
-cp .env.example .env   # ใส่คีย์ LINE
-npm test
-```
+- **ตอบจากข้อมูลร้านเท่านั้น**: เมนู ราคา เวลาเปิดปิด ที่ตั้ง โปรโมชัน ถ้าไม่มีข้อมูล บอทจะแจ้งว่าให้แอดมินติดต่อกลับ ไม่แต่งคำตอบขึ้นเอง
+- **ตอบรายละเอียดถูกต้อง**: คิดราคารวมให้ (ลาเต้นมโอ๊ต 90 บาท = 75 + 15) รู้ว่าเมนูไหนมีแค่แบบร้อน และรู้วันหยุดร้าน
+- **เจ้าของร้านแก้ข้อมูลเองได้** ใน Google Sheets
+- **Rich Menu** 6 ปุ่มสำหรับคำถามที่ลูกค้าถามบ่อย
+- **แสดง "..." ระหว่างบอทกำลังตอบ**
+- **ไม่เงียบหาย**: ถ้า AI ไม่ว่างจะลองใหม่อัตโนมัติ และถ้ายังไม่ได้ จะตอบข้อความส่งต่อแอดมินแทน
 
-## Deploy บน Cloudflare Workers (ฟรี ใช้เชิงพาณิชย์ได้)
-1. Cloudflare dashboard > Workers & Pages > Create > Import a repository > เลือก repo นี้
-2. Deploy command: `npx wrangler deploy` (ค่าเริ่มต้น)
-3. แก้ `SHOP_NAME` และ `SHEET_ID` ใน `wrangler.jsonc`
-4. ตั้ง Secrets: `LINE_CHANNEL_SECRET`, `LINE_CHANNEL_ACCESS_TOKEN`, `GEMINI_API_KEY`
-5. ใส่ Webhook URL ใน LINE: `https://<ชื่อ worker>.<subdomain>.workers.dev/api/webhook`
+## ค่าใช้จ่าย
+
+| ส่วน | ค่าใช้จ่ายสำหรับร้านขนาดเล็ก |
+|---|---|
+| เซิร์ฟเวอร์ (Cloudflare Workers แพ็กเกจฟรี) | ฟรี ใช้เชิงพาณิชย์ได้ วันละ 100,000 ครั้ง |
+| AI (Gemini 3.5 Flash-Lite) | ฟรีสำหรับทดสอบ ใช้งานจริงแนะนำแพ็กเกจเสียเงิน |
+| LINE Messaging API | การตอบกลับไม่นับโควตาข้อความ |
+| Google Sheets | ฟรี |
+
+## รายละเอียดทางเทคนิค
+
+ดูการทำงาน วิธีติดตั้ง และการตั้งค่าทั้งหมดได้ใน [README ภาษาอังกฤษ](README.md)

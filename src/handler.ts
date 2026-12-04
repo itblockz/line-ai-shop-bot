@@ -1,6 +1,6 @@
-// หัวใจของบอท: รับ request จาก LINE แล้วตอบกลับ
-// ไฟล์นี้ไม่ผูกกับโฮสต์ไหน ใช้ร่วมกันได้ทั้ง Vercel (api/webhook.ts) และ Cloudflare (src/worker.ts)
-// แต่ละโฮสต์แค่ส่ง request กับค่าตั้งค่า (env) เข้ามา
+// Core of the bot: receives a LINE webhook and replies.
+// Host-independent: Vercel (api/webhook.ts) and Cloudflare (src/worker.ts) both call
+// handleWebhook with the request and their configuration.
 import { messagingApi, type webhook } from "@line/bot-sdk";
 import { getQuestion, isFromLine, textReply } from "./line.js";
 import { loadShopRows } from "./sheet.js";
@@ -8,7 +8,7 @@ import { buildSystemPrompt, HANDOFF_TEXT } from "./prompt.js";
 import { askGemini } from "./gemini.js";
 import { withRetry } from "./retry.js";
 
-/** ค่าตั้งค่าทั้งหมดที่บอทต้องใช้ (ตั้งใน Vercel หรือ Cloudflare) */
+/** Configuration, set as environment variables / secrets on the host. */
 export type Env = {
   LINE_CHANNEL_SECRET?: string;
   LINE_CHANNEL_ACCESS_TOKEN?: string;
@@ -18,11 +18,11 @@ export type Env = {
   SHOP_NAME?: string;
 };
 
-/** หาคำตอบให้ 1 คำถาม ถ้าขั้นไหนพัง ให้ตอบข้อความส่งต่อแอดมินแทน ลูกค้าจะไม่เจอความเงียบ */
+/** Answers one question. Falls back to the hand-off message on any error, so customers never get silence. */
 async function answer(question: string, env: Env): Promise<string> {
   try {
     const rows = await loadShopRows(env.SHEET_ID!);
-    // ถ้า Gemini พังชั่วคราว ลองใหม่อีก 1 ครั้ง (รอบละไม่เกิน 6 วิ รวมแล้วลูกค้ารอไม่เกินราว 12 วิ)
+    // Retry once on temporary errors: up to 6 s per attempt, about 12 s at most in total.
     return await withRetry(() =>
       askGemini({
         apiKey: env.GEMINI_API_KEY!,
@@ -33,15 +33,15 @@ async function answer(question: string, env: Env): Promise<string> {
       }),
     );
   } catch (err) {
-    console.error("ตอบด้วย AI ไม่สำเร็จ", err);
+    console.error("AI answer failed", err);
     return HANDOFF_TEXT;
   }
 }
 
 /**
- * @param waitUntil ถ้าโฮสต์รองรับ (Cloudflare) จะตอบ 200 ให้ LINE ทันที แล้วค่อยถาม AI เบื้องหลัง
- *   เพราะ LINE ให้เวลาตอบแค่ 2 วินาที ถ้าเกิน LINE จะตัดการเชื่อมต่อ และ Cloudflare จะยกเลิกงานที่ค้างอยู่
- *   ถ้าไม่ส่งมา (Vercel) จะทำงานให้เสร็จก่อนแล้วค่อยตอบ 200 แบบเดิม
+ * @param waitUntil When the host provides it (Cloudflare), the bot returns 200 to LINE at once
+ *   and answers in the background. LINE gives a webhook 2 seconds; after that it disconnects
+ *   and Cloudflare cancels unfinished work. Without it (Vercel), the work finishes first.
  */
 export async function handleWebhook(
   request: Request,
@@ -51,19 +51,19 @@ export async function handleWebhook(
   const secret = env.LINE_CHANNEL_SECRET;
   const token = env.LINE_CHANNEL_ACCESS_TOKEN;
   if (!secret || !token || !env.GEMINI_API_KEY || !env.SHEET_ID) {
-    console.error("ตั้งค่า environment variables ไม่ครบ");
+    console.error("Missing environment variables");
     return new Response("Server not configured", { status: 500 });
   }
 
-  // 1) อ่าน body เป็นข้อความดิบก่อน เพื่อใช้ตรวจ signature
+  // 1) Read the raw body first; the signature is computed over it.
   const rawBody = await request.text();
 
-  // 2) ตรวจว่ามาจาก LINE จริง ถ้าไม่ใช่ ปฏิเสธทันที
+  // 2) Reject anything that isn't signed by LINE.
   if (!isFromLine(rawBody, request.headers.get("x-line-signature"), secret)) {
     return new Response("Invalid signature", { status: 401 });
   }
 
-  // 3) LINE อาจส่งหลาย event มาในครั้งเดียว เลยต้องวนทีละตัว
+  // 3) Answer every event, in the background where possible.
   const body = JSON.parse(rawBody) as webhook.CallbackRequest;
   const client = new messagingApi.MessagingApiClient({ channelAccessToken: token });
 
@@ -71,11 +71,11 @@ export async function handleWebhook(
   if (waitUntil) waitUntil(work);
   else await work;
 
-  // 5) ตอบ 200 ให้ LINE รู้ว่าเรารับแล้ว (ถ้าไม่ตอบภายใน 2 วิ LINE จะถือว่าส่งไม่ถึง)
+  // 4) Acknowledge. LINE counts anything slower than 2 seconds as a failed delivery.
   return new Response("OK", { status: 200 });
 }
 
-/** ตอบทุก event ที่ LINE ส่งมา (อาจมีหลายข้อความในครั้งเดียว) */
+/** Replies to each event in a webhook (one delivery can hold several messages). */
 async function replyAll(
   events: webhook.Event[],
   client: messagingApi.MessagingApiClient,
@@ -85,22 +85,21 @@ async function replyAll(
     const q = getQuestion(event);
     if (!q) continue;
     try {
-      // แสดง "..." ให้ลูกค้ารู้ว่าบอทกำลังพิมพ์ ทำไปพร้อมกับถาม AI ไม่ต้องรอกัน
-      // จะหายไปเองเมื่อเราตอบ หรือครบ 20 วิ (ต้องเป็นเลขคูณ 5 ระหว่าง 5-60)
-      // ถ้าสั่งไม่สำเร็จก็ไม่เป็นไร บอทยังตอบได้ตามปกติ
+      // Show the typing indicator while the answer is prepared, in parallel with the AI call.
+      // It disappears when we reply or after 20 s (must be a multiple of 5, from 5 to 60).
+      // If it fails, the bot still replies as usual.
       const loading = q.userId
         ? client
             .showLoadingAnimation({ chatId: q.userId, loadingSeconds: 20 })
-            .catch((err) => console.warn("แสดง ... ไม่สำเร็จ", err))
+            .catch((err) => console.warn("Typing indicator failed", err))
         : Promise.resolve();
 
-      // 4) ถาม AI แล้วส่งคำตอบกลับไปทาง LINE พร้อม replyToken
       const text = await answer(q.text, env);
       await loading;
       await client.replyMessage(textReply(q.replyToken, text));
     } catch (err) {
-      // ตอบพลาด 1 ข้อความ ไม่ควรทำให้ event อื่นพังไปด้วย
-      console.error("ส่งข้อความตอบกลับไม่สำเร็จ", err);
+      // One failed reply shouldn't stop the others.
+      console.error("Reply failed", err);
     }
   }
 }

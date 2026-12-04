@@ -4,27 +4,27 @@ import type { webhook } from "@line/bot-sdk";
 import { getQuestion, isFromLine, textReply } from "../src/line.js";
 
 const SECRET = "test-secret";
-// สร้าง signature แบบเดียวกับที่ LINE ทำ
+// Sign the same way LINE does
 const sign = (body: string) => createHmac("sha256", SECRET).update(body).digest("base64");
 
 describe("isFromLine", () => {
   const body = JSON.stringify({ events: [] });
 
-  it("ยอมรับ signature ที่ถูกต้อง", () => {
+  it("accepts a valid signature", () => {
     expect(isFromLine(body, sign(body), SECRET)).toBe(true);
   });
 
-  it("ปฏิเสธเมื่อ body ถูกแก้ระหว่างทาง", () => {
+  it("rejects a body that was changed in transit", () => {
     expect(isFromLine(body + " ", sign(body), SECRET)).toBe(false);
   });
 
-  it("ปฏิเสธเมื่อไม่มี signature", () => {
+  it("rejects a missing signature", () => {
     expect(isFromLine(body, null, SECRET)).toBe(false);
   });
 });
 
 describe("getQuestion", () => {
-  it("ดึงคำถามจากข้อความตัวอักษร", () => {
+  it("extracts the question from a text message", () => {
     const event = {
       type: "message",
       replyToken: "abc",
@@ -34,7 +34,7 @@ describe("getQuestion", () => {
     expect(getQuestion(event)).toEqual({ replyToken: "abc", text: "มีลาเต้ไหม", userId: "U123" });
   });
 
-  it("แชทกลุ่มไม่มี userId จึงไม่แสดง ...", () => {
+  it("gives no userId in group chats, so no typing indicator", () => {
     const event = {
       type: "message",
       replyToken: "abc",
@@ -44,7 +44,7 @@ describe("getQuestion", () => {
     expect(getQuestion(event)?.userId).toBeUndefined();
   });
 
-  it("ไม่ตอบสติกเกอร์", () => {
+  it("ignores stickers", () => {
     const event = {
       type: "message",
       replyToken: "abc",
@@ -55,7 +55,7 @@ describe("getQuestion", () => {
 });
 
 describe("textReply", () => {
-  it("ตัดข้อความที่ยาวเกินลิมิตของ LINE", () => {
+  it("truncates text to LINE's limit", () => {
     const reply = textReply("abc", "ก".repeat(6000));
     expect((reply.messages[0] as { text: string }).text).toHaveLength(5000);
   });
