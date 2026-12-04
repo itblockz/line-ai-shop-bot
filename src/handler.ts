@@ -38,7 +38,16 @@ async function answer(question: string, env: Env): Promise<string> {
   }
 }
 
-export async function handleWebhook(request: Request, env: Env): Promise<Response> {
+/**
+ * @param waitUntil ถ้าโฮสต์รองรับ (Cloudflare) จะตอบ 200 ให้ LINE ทันที แล้วค่อยถาม AI เบื้องหลัง
+ *   เพราะ LINE ให้เวลาตอบแค่ 2 วินาที ถ้าเกิน LINE จะตัดการเชื่อมต่อ และ Cloudflare จะยกเลิกงานที่ค้างอยู่
+ *   ถ้าไม่ส่งมา (Vercel) จะทำงานให้เสร็จก่อนแล้วค่อยตอบ 200 แบบเดิม
+ */
+export async function handleWebhook(
+  request: Request,
+  env: Env,
+  waitUntil?: (task: Promise<unknown>) => void,
+): Promise<Response> {
   const secret = env.LINE_CHANNEL_SECRET;
   const token = env.LINE_CHANNEL_ACCESS_TOKEN;
   if (!secret || !token || !env.GEMINI_API_KEY || !env.SHEET_ID) {
@@ -58,7 +67,21 @@ export async function handleWebhook(request: Request, env: Env): Promise<Respons
   const body = JSON.parse(rawBody) as webhook.CallbackRequest;
   const client = new messagingApi.MessagingApiClient({ channelAccessToken: token });
 
-  for (const event of body.events) {
+  const work = replyAll(body.events, client, env);
+  if (waitUntil) waitUntil(work);
+  else await work;
+
+  // 5) ตอบ 200 ให้ LINE รู้ว่าเรารับแล้ว (ถ้าไม่ตอบภายใน 2 วิ LINE จะถือว่าส่งไม่ถึง)
+  return new Response("OK", { status: 200 });
+}
+
+/** ตอบทุก event ที่ LINE ส่งมา (อาจมีหลายข้อความในครั้งเดียว) */
+async function replyAll(
+  events: webhook.Event[],
+  client: messagingApi.MessagingApiClient,
+  env: Env,
+): Promise<void> {
+  for (const event of events) {
     const q = getQuestion(event);
     if (!q) continue;
     try {
@@ -80,7 +103,4 @@ export async function handleWebhook(request: Request, env: Env): Promise<Respons
       console.error("ส่งข้อความตอบกลับไม่สำเร็จ", err);
     }
   }
-
-  // 5) ตอบ 200 ให้ LINE รู้ว่าเรารับแล้ว (ถ้าไม่ตอบ LINE จะถือว่าส่งไม่ถึง)
-  return new Response("OK", { status: 200 });
 }
