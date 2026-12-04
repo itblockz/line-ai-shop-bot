@@ -29,7 +29,8 @@ export function parseCsv(text: string): string[][] {
 }
 
 // เก็บข้อมูลไว้ในหน่วยความจำชั่วคราว ไม่ต้องโหลดชีตใหม่ทุกข้อความ
-const CACHE_MS = 5 * 60 * 1000;
+// แก้ชีตแล้ว บอทจะเห็นข้อมูลใหม่ภายในไม่เกิน 1 นาที
+const CACHE_MS = 60 * 1000;
 let cache: { rows: string[][]; at: number } | null = null;
 
 export async function loadShopRows(sheetId: string): Promise<string[][]> {
