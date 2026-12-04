@@ -1,7 +1,7 @@
 import { createHmac } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import type { webhook } from "@line/bot-sdk";
-import { buildReply, isFromLine } from "../src/line.js";
+import { getQuestion, isFromLine, textReply } from "../src/line.js";
 
 const SECRET = "test-secret";
 // สร้าง signature แบบเดียวกับที่ LINE ทำ
@@ -23,17 +23,14 @@ describe("isFromLine", () => {
   });
 });
 
-describe("buildReply", () => {
-  it("ตอบข้อความเดิมกลับไป", () => {
+describe("getQuestion", () => {
+  it("ดึงคำถามจากข้อความตัวอักษร", () => {
     const event = {
       type: "message",
       replyToken: "abc",
       message: { type: "text", id: "1", text: "มีลาเต้ไหม" },
     } as unknown as webhook.Event;
-    expect(buildReply(event)).toEqual({
-      replyToken: "abc",
-      messages: [{ type: "text", text: "มีลาเต้ไหม" }],
-    });
+    expect(getQuestion(event)).toEqual({ replyToken: "abc", text: "มีลาเต้ไหม" });
   });
 
   it("ไม่ตอบสติกเกอร์", () => {
@@ -42,6 +39,13 @@ describe("buildReply", () => {
       replyToken: "abc",
       message: { type: "sticker", id: "1", packageId: "1", stickerId: "1" },
     } as unknown as webhook.Event;
-    expect(buildReply(event)).toBeNull();
+    expect(getQuestion(event)).toBeNull();
+  });
+});
+
+describe("textReply", () => {
+  it("ตัดข้อความที่ยาวเกินลิมิตของ LINE", () => {
+    const reply = textReply("abc", "ก".repeat(6000));
+    expect((reply.messages[0] as { text: string }).text).toHaveLength(5000);
   });
 });
