@@ -4,6 +4,7 @@ import { getQuestion, isFromLine, textReply } from "../src/line.js";
 import { loadShopRows } from "../src/sheet.js";
 import { buildSystemPrompt, HANDOFF_TEXT } from "../src/prompt.js";
 import { askGemini } from "../src/gemini.js";
+import { withRetry } from "../src/retry.js";
 
 const SHOP_NAME = "ItBlockz Café Demo";
 
@@ -11,13 +12,16 @@ const SHOP_NAME = "ItBlockz Café Demo";
 async function answer(question: string): Promise<string> {
   try {
     const rows = await loadShopRows(process.env.SHEET_ID!);
-    return await askGemini({
-      apiKey: process.env.GEMINI_API_KEY!,
-      model: process.env.GEMINI_MODEL || "gemini-3.5-flash-lite",
-      systemPrompt: buildSystemPrompt(SHOP_NAME, rows),
-      question,
-      timeoutMs: 8000,
-    });
+    // ถ้า Gemini พังชั่วคราว ลองใหม่อีก 1 ครั้ง (รอบละไม่เกิน 6 วิ รวมแล้วลูกค้ารอไม่เกินราว 12 วิ)
+    return await withRetry(() =>
+      askGemini({
+        apiKey: process.env.GEMINI_API_KEY!,
+        model: process.env.GEMINI_MODEL || "gemini-3.5-flash-lite",
+        systemPrompt: buildSystemPrompt(SHOP_NAME, rows),
+        question,
+        timeoutMs: 6000,
+      }),
+    );
   } catch (err) {
     console.error("ตอบด้วย AI ไม่สำเร็จ", err);
     return HANDOFF_TEXT;

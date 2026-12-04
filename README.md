@@ -20,6 +20,7 @@ src/line.ts      ตรวจ signature, ดึงคำถาม, ห่อค�
 src/sheet.ts     อ่านข้อมูลร้านจาก Google Sheets
 src/prompt.ts    ประกอบคำสั่งให้ AI
 src/gemini.ts    เรียก Gemini API
+src/retry.ts     ลองใหม่อัตโนมัติเมื่อพังชั่วคราว
 test/            unit test
 ```
 

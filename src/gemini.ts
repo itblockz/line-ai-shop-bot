@@ -1,4 +1,5 @@
 // เรียก Gemini API ผ่าน HTTP ตรง ๆ (ไม่ใช้ SDK จะได้เห็นว่า request หน้าตาเป็นยังไง)
+import { HttpError } from "./retry.js";
 
 type AskOptions = {
   apiKey: string;
@@ -28,7 +29,7 @@ export async function askGemini(opts: AskOptions): Promise<string> {
     signal: AbortSignal.timeout(opts.timeoutMs),
   });
 
-  if (!res.ok) throw new Error(`Gemini ตอบ error HTTP ${res.status}: ${await res.text()}`);
+  if (!res.ok) throw new HttpError(res.status, `Gemini ตอบ error HTTP ${res.status}: ${await res.text()}`);
 
   const data = (await res.json()) as {
     candidates?: { content?: { parts?: { text?: string }[] } }[];
