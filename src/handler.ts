@@ -1,0 +1,75 @@
+// หัวใจของบอท: รับ request จาก LINE แล้วตอบกลับ
+// ไฟล์นี้ไม่ผูกกับโฮสต์ไหน ใช้ร่วมกันได้ทั้ง Vercel (api/webhook.ts) และ Cloudflare (src/worker.ts)
+// แต่ละโฮสต์แค่ส่ง request กับค่าตั้งค่า (env) เข้ามา
+import { messagingApi, type webhook } from "@line/bot-sdk";
+import { getQuestion, isFromLine, textReply } from "./line.js";
+import { loadShopRows } from "./sheet.js";
+import { buildSystemPrompt, HANDOFF_TEXT } from "./prompt.js";
+import { askGemini } from "./gemini.js";
+import { withRetry } from "./retry.js";
+
+/** ค่าตั้งค่าทั้งหมดที่บอทต้องใช้ (ตั้งใน Vercel หรือ Cloudflare) */
+export type Env = {
+  LINE_CHANNEL_SECRET?: string;
+  LINE_CHANNEL_ACCESS_TOKEN?: string;
+  GEMINI_API_KEY?: string;
+  GEMINI_MODEL?: string;
+  SHEET_ID?: string;
+  SHOP_NAME?: string;
+};
+
+/** หาคำตอบให้ 1 คำถาม ถ้าขั้นไหนพัง ให้ตอบข้อความส่งต่อแอดมินแทน ลูกค้าจะไม่เจอความเงียบ */
+async function answer(question: string, env: Env): Promise<string> {
+  try {
+    const rows = await loadShopRows(env.SHEET_ID!);
+    // ถ้า Gemini พังชั่วคราว ลองใหม่อีก 1 ครั้ง (รอบละไม่เกิน 6 วิ รวมแล้วลูกค้ารอไม่เกินราว 12 วิ)
+    return await withRetry(() =>
+      askGemini({
+        apiKey: env.GEMINI_API_KEY!,
+        model: env.GEMINI_MODEL || "gemini-3.5-flash-lite",
+        systemPrompt: buildSystemPrompt(env.SHOP_NAME || "ร้านของเรา", rows),
+        question,
+        timeoutMs: 6000,
+      }),
+    );
+  } catch (err) {
+    console.error("ตอบด้วย AI ไม่สำเร็จ", err);
+    return HANDOFF_TEXT;
+  }
+}
+
+export async function handleWebhook(request: Request, env: Env): Promise<Response> {
+  const secret = env.LINE_CHANNEL_SECRET;
+  const token = env.LINE_CHANNEL_ACCESS_TOKEN;
+  if (!secret || !token || !env.GEMINI_API_KEY || !env.SHEET_ID) {
+    console.error("ตั้งค่า environment variables ไม่ครบ");
+    return new Response("Server not configured", { status: 500 });
+  }
+
+  // 1) อ่าน body เป็นข้อความดิบก่อน เพื่อใช้ตรวจ signature
+  const rawBody = await request.text();
+
+  // 2) ตรวจว่ามาจาก LINE จริง ถ้าไม่ใช่ ปฏิเสธทันที
+  if (!isFromLine(rawBody, request.headers.get("x-line-signature"), secret)) {
+    return new Response("Invalid signature", { status: 401 });
+  }
+
+  // 3) LINE อาจส่งหลาย event มาในครั้งเดียว เลยต้องวนทีละตัว
+  const body = JSON.parse(rawBody) as webhook.CallbackRequest;
+  const client = new messagingApi.MessagingApiClient({ channelAccessToken: token });
+
+  for (const event of body.events) {
+    const q = getQuestion(event);
+    if (!q) continue;
+    try {
+      // 4) ถาม AI แล้วส่งคำตอบกลับไปทาง LINE พร้อม replyToken
+      await client.replyMessage(textReply(q.replyToken, await answer(q.text, env)));
+    } catch (err) {
+      // ตอบพลาด 1 ข้อความ ไม่ควรทำให้ event อื่นพังไปด้วย
+      console.error("ส่งข้อความตอบกลับไม่สำเร็จ", err);
+    }
+  }
+
+  // 5) ตอบ 200 ให้ LINE รู้ว่าเรารับแล้ว (ถ้าไม่ตอบ LINE จะถือว่าส่งไม่ถึง)
+  return new Response("OK", { status: 200 });
+}

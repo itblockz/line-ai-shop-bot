@@ -1,65 +1,7 @@
-// จุดที่ LINE ยิงข้อความเข้ามา บน Vercel ไฟล์นี้จะกลายเป็น URL /api/webhook
-import { messagingApi, type webhook } from "@line/bot-sdk";
-import { getQuestion, isFromLine, textReply } from "../src/line.js";
-import { loadShopRows } from "../src/sheet.js";
-import { buildSystemPrompt, HANDOFF_TEXT } from "../src/prompt.js";
-import { askGemini } from "../src/gemini.js";
-import { withRetry } from "../src/retry.js";
+// ทางเข้าบน Vercel: ไฟล์นี้กลายเป็น URL /api/webhook
+// ตรรกะทั้งหมดอยู่ใน src/handler.ts ที่นี่แค่ส่งค่าตั้งค่าจาก Vercel เข้าไป
+import { handleWebhook, type Env } from "../src/handler.js";
 
-const SHOP_NAME = "ItBlockz Café Demo";
-
-/** หาคำตอบให้ 1 คำถาม ถ้าขั้นไหนพัง ให้ตอบข้อความส่งต่อแอดมินแทน ลูกค้าจะไม่เจอความเงียบ */
-async function answer(question: string): Promise<string> {
-  try {
-    const rows = await loadShopRows(process.env.SHEET_ID!);
-    // ถ้า Gemini พังชั่วคราว ลองใหม่อีก 1 ครั้ง (รอบละไม่เกิน 6 วิ รวมแล้วลูกค้ารอไม่เกินราว 12 วิ)
-    return await withRetry(() =>
-      askGemini({
-        apiKey: process.env.GEMINI_API_KEY!,
-        model: process.env.GEMINI_MODEL || "gemini-3.5-flash-lite",
-        systemPrompt: buildSystemPrompt(SHOP_NAME, rows),
-        question,
-        timeoutMs: 6000,
-      }),
-    );
-  } catch (err) {
-    console.error("ตอบด้วย AI ไม่สำเร็จ", err);
-    return HANDOFF_TEXT;
-  }
-}
-
-export async function POST(request: Request): Promise<Response> {
-  const secret = process.env.LINE_CHANNEL_SECRET;
-  const token = process.env.LINE_CHANNEL_ACCESS_TOKEN;
-  if (!secret || !token || !process.env.GEMINI_API_KEY || !process.env.SHEET_ID) {
-    console.error("ตั้งค่า environment variables ไม่ครบ");
-    return new Response("Server not configured", { status: 500 });
-  }
-
-  // 1) อ่าน body เป็นข้อความดิบก่อน เพื่อใช้ตรวจ signature
-  const rawBody = await request.text();
-
-  // 2) ตรวจว่ามาจาก LINE จริง ถ้าไม่ใช่ ปฏิเสธทันที
-  if (!isFromLine(rawBody, request.headers.get("x-line-signature"), secret)) {
-    return new Response("Invalid signature", { status: 401 });
-  }
-
-  // 3) LINE อาจส่งหลาย event มาในครั้งเดียว เลยต้องวนทีละตัว
-  const body = JSON.parse(rawBody) as webhook.CallbackRequest;
-  const client = new messagingApi.MessagingApiClient({ channelAccessToken: token });
-
-  for (const event of body.events) {
-    const q = getQuestion(event);
-    if (!q) continue;
-    try {
-      // 4) ถาม AI แล้วส่งคำตอบกลับไปทาง LINE พร้อม replyToken
-      await client.replyMessage(textReply(q.replyToken, await answer(q.text)));
-    } catch (err) {
-      // ตอบพลาด 1 ข้อความ ไม่ควรทำให้ event อื่นพังไปด้วย
-      console.error("ส่งข้อความตอบกลับไม่สำเร็จ", err);
-    }
-  }
-
-  // 5) ตอบ 200 ให้ LINE รู้ว่าเรารับแล้ว (ถ้าไม่ตอบ LINE จะถือว่าส่งไม่ถึง)
-  return new Response("OK", { status: 200 });
+export function POST(request: Request): Promise<Response> {
+  return handleWebhook(request, process.env as Env);
 }
