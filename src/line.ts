@@ -1,4 +1,4 @@
-// ตรรกะหลักของบอท แยกออกจาก api/webhook.ts เพื่อให้เขียนเทสต์ได้ง่าย
+// ตรรกะฝั่ง LINE แยกออกจาก api/webhook.ts เพื่อให้เขียนเทสต์ได้ง่าย
 import { validateSignature, type webhook, type messagingApi } from "@line/bot-sdk";
 
 /**
@@ -13,17 +13,18 @@ export function isFromLine(rawBody: string, signature: string | null, channelSec
 }
 
 /**
- * ตัดสินใจว่าจะตอบ event นี้ว่าอะไร (ขั้น 1: ตอบข้อความเดิมกลับไป)
+ * ดึงคำถามที่ต้องตอบออกมาจาก event
  * คืนค่า null ถ้าไม่ต้องตอบ เช่น ลูกค้าส่งสติกเกอร์ หรือกดเพิ่มเพื่อน
- * แยกเป็นฟังก์ชันล้วน ๆ (ไม่เรียก API) จะได้เทสต์ได้โดยไม่ต้องต่อ LINE จริง
  */
-export function buildReply(event: webhook.Event): messagingApi.ReplyMessageRequest | null {
+export function getQuestion(event: webhook.Event): { replyToken: string; text: string } | null {
   if (event.type !== "message" || event.message.type !== "text") return null;
   // replyToken ใช้ได้ครั้งเดียว และหมดอายุเร็ว ต้องตอบทันที
   if (!event.replyToken) return null;
+  return { replyToken: event.replyToken, text: event.message.text };
+}
 
-  return {
-    replyToken: event.replyToken,
-    messages: [{ type: "text", text: event.message.text }],
-  };
+/** ห่อข้อความเป็นรูปแบบที่ LINE API ต้องการ */
+export function textReply(replyToken: string, text: string): messagingApi.ReplyMessageRequest {
+  // LINE รับข้อความได้ไม่เกิน 5000 ตัวอักษร
+  return { replyToken, messages: [{ type: "text", text: text.slice(0, 5000) }] };
 }

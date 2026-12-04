@@ -1,12 +1,34 @@
 // จุดที่ LINE ยิงข้อความเข้ามา บน Vercel ไฟล์นี้จะกลายเป็น URL /api/webhook
 import { messagingApi, type webhook } from "@line/bot-sdk";
-import { buildReply, isFromLine } from "../src/line.js";
+import { getQuestion, isFromLine, textReply } from "../src/line.js";
+import { loadShopRows } from "../src/sheet.js";
+import { buildSystemPrompt, HANDOFF_TEXT } from "../src/prompt.js";
+import { askGemini } from "../src/gemini.js";
+
+const SHOP_NAME = "ItBlockz Café Demo";
+
+/** หาคำตอบให้ 1 คำถาม ถ้าขั้นไหนพัง ให้ตอบข้อความส่งต่อแอดมินแทน ลูกค้าจะไม่เจอความเงียบ */
+async function answer(question: string): Promise<string> {
+  try {
+    const rows = await loadShopRows(process.env.SHEET_ID!);
+    return await askGemini({
+      apiKey: process.env.GEMINI_API_KEY!,
+      model: process.env.GEMINI_MODEL || "gemini-3.1-flash-lite",
+      systemPrompt: buildSystemPrompt(SHOP_NAME, rows),
+      question,
+      timeoutMs: 8000,
+    });
+  } catch (err) {
+    console.error("ตอบด้วย AI ไม่สำเร็จ", err);
+    return HANDOFF_TEXT;
+  }
+}
 
 export async function POST(request: Request): Promise<Response> {
   const secret = process.env.LINE_CHANNEL_SECRET;
   const token = process.env.LINE_CHANNEL_ACCESS_TOKEN;
-  if (!secret || !token) {
-    console.error("ยังไม่ได้ตั้งค่า LINE_CHANNEL_SECRET / LINE_CHANNEL_ACCESS_TOKEN");
+  if (!secret || !token || !process.env.GEMINI_API_KEY || !process.env.SHEET_ID) {
+    console.error("ตั้งค่า environment variables ไม่ครบ");
     return new Response("Server not configured", { status: 500 });
   }
 
@@ -23,11 +45,11 @@ export async function POST(request: Request): Promise<Response> {
   const client = new messagingApi.MessagingApiClient({ channelAccessToken: token });
 
   for (const event of body.events) {
-    const reply = buildReply(event);
-    if (!reply) continue;
+    const q = getQuestion(event);
+    if (!q) continue;
     try {
-      // 4) ส่งคำตอบกลับไปทาง LINE พร้อม replyToken
-      await client.replyMessage(reply);
+      // 4) ถาม AI แล้วส่งคำตอบกลับไปทาง LINE พร้อม replyToken
+      await client.replyMessage(textReply(q.replyToken, await answer(q.text)));
     } catch (err) {
       // ตอบพลาด 1 ข้อความ ไม่ควรทำให้ event อื่นพังไปด้วย
       console.error("ส่งข้อความตอบกลับไม่สำเร็จ", err);
