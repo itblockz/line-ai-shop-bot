@@ -11,11 +11,13 @@
 - [ ] ขั้น 6: Production checklist
 
 ## Stack
-TypeScript · @line/bot-sdk · Gemini API · Google Sheets · Vercel Functions · Vitest
+TypeScript · @line/bot-sdk · Gemini API · Google Sheets · Vercel หรือ Cloudflare Workers · Vitest
 
 ## โครงสร้าง
 ```
-api/webhook.ts   จุดที่ LINE ยิงข้อความเข้ามา (POST /api/webhook)
+src/handler.ts   หัวใจของบอท ใช้ร่วมกันทุกโฮสต์
+api/webhook.ts   ทางเข้าบน Vercel (POST /api/webhook)
+src/worker.ts    ทางเข้าบน Cloudflare Workers (POST /api/webhook)
 src/line.ts      ตรวจ signature, ดึงคำถาม, ห่อคำตอบ
 src/sheet.ts     อ่านข้อมูลร้านจาก Google Sheets
 src/prompt.ts    ประกอบคำสั่งให้ AI
@@ -30,3 +32,10 @@ npm install
 cp .env.example .env   # ใส่คีย์ LINE
 npm test
 ```
+
+## Deploy บน Cloudflare Workers (ฟรี ใช้เชิงพาณิชย์ได้)
+1. Cloudflare dashboard > Workers & Pages > Create > Import a repository > เลือก repo นี้
+2. Deploy command: `npx wrangler deploy` (ค่าเริ่มต้น)
+3. แก้ `SHOP_NAME` และ `SHEET_ID` ใน `wrangler.jsonc`
+4. ตั้ง Secrets: `LINE_CHANNEL_SECRET`, `LINE_CHANNEL_ACCESS_TOKEN`, `GEMINI_API_KEY`
+5. ใส่ Webhook URL ใน LINE: `https://<ชื่อ worker>.<subdomain>.workers.dev/api/webhook`
